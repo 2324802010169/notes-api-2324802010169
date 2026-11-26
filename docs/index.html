@@ -134,5 +134,50 @@
   <p><b>1. Với 2 triệu tài liệu và giới hạn 100 thao tác/giây?</b> docsExamined của quét toàn bộ tăng tuyến tính theo kích thước bộ sưu tập: từ 2000 lên 2 triệu (gấp 1000 lần), nên mỗi truy vấn quét toàn bộ phải đọc khoảng 2 triệu tài liệu thay vì 2000. Thời gian mỗi thao tác cũng tăng theo (ước tính từ 3 ms lên cỡ vài giây, chỉ là ngoại suy). Một thao tác lâu như vậy chiếm tài nguyên của cụm miễn phí và các thao tác khác phải xếp hàng, nên thực tế không thể đạt 100 thao tác/giây. Với chỉ mục, docsExamined bằng số tài liệu khớp. Tỉ lệ khớp tag docker (khoảng 28,5%) giữ nguyên thì khoảng 570 nghìn tài liệu, vẫn nhiều, vì vậy nên kết hợp thêm phân trang (limit) hoặc chỉ mục kết hợp với tiêu chí chọn lọc hơn.</p>
   <p><b>2. Vì sao lưu tệp trên Supabase Storage, chỉ lưu URL trong MongoDB?</b> Tài liệu MongoDB bị giới hạn 16 MB, và nhét nội dung tệp vào làm tài liệu phình to, tốn bộ nhớ đệm và băng thông mỗi lần đọc ghi chú dù không cần tệp. Kho đối tượng sinh ra để lưu tệp lớn, rẻ hơn, phân phối qua URL/CDN, và có thể tải lên hoặc tải xuống mà không đi qua cơ sở dữ liệu. Tách ra giúp truy vấn nhanh, sao lưu và nhân bản cơ sở dữ liệu nhẹ hơn.</p>
   <p><b>3. Mục tiêu chung của con số 3 và khác biệt về đơn vị nhân bản?</b> Mục tiêu chung là chịu lỗi và sẵn sàng cao: mất 1 nút (hoặc 1 bản sao) vẫn còn ít nhất 2 bản dữ liệu, và vẫn đủ đa số để hoạt động (với MongoDB, 2 trên 3 nút để bầu primary). Khác biệt: MongoDB nhân bản cả tập dữ liệu trên mỗi nút trong replica set, còn HDFS nhân bản từng khối tệp và rải các bản sao lên nhiều DataNode, nên dữ liệu lớn được phân tán chứ không phải mỗi nút giữ đủ mọi thứ.</p>
+
+  <hr>
+  <h1>Bài 4: An toàn thông tin: bí mật, xác thực, quét lỗ hổng</h1>
+  <p>Ghi chú: cơ sở dữ liệu là cụm MongoDB Community 3 nút dựng bằng Docker (không dùng Atlas), nên các phân tích về Atlas được viết kèm tương đương cho cụm Docker.</p>
+
+  <h2>Phần A: Bí mật</h2>
+  <ul>
+    <li>Lịch sử Git không chứa chuỗi kết nối hay khóa thật (kiểm tra bằng git log --all -p với mẫu tìm khóa; .env chưa từng được commit).</li>
+    <li>MONGODB_URI, SUPABASE_URL, SUPABASE_SERVICE_KEY, JWT_SECRET được chuyển vào Codespaces Secrets, cấp cho repo notes-api-2324802010169; tệp .env đã xóa.</li>
+    <li>Đã bật Dependabot alerts và Push protection cho repo.</li>
+  </ul>
+
+  <h2>Phần B: Xác thực và phân quyền</h2>
+  <table>
+    <tr><th>Kiểm thử</th><th>Mã HTTP mong đợi</th></tr>
+    <tr><td>GET /notes không có token</td><td>401</td></tr>
+    <tr><td>GET /notes có token hợp lệ</td><td>200</td></tr>
+    <tr><td>Đăng nhập với email là đối tượng {"$gt":""} (NoSQL injection)</td><td>401</td></tr>
+    <tr><td>Người dùng A đọc ghi chú của mình</td><td>200</td></tr>
+    <tr><td>Người dùng B đọc ghi chú của A</td><td>404 (không phải 403, để không tiết lộ ghi chú tồn tại)</td></tr>
+    <tr><td>25 lần đăng nhập sai liên tiếp trong 15 phút</td><td>20 lần 401, sau đó 429</td></tr>
+  </table>
+  <p>Ảnh chụp kết quả thực tế được nộp kèm bài.</p>
+
+  <h2>Phần C: Quét lỗ hổng</h2>
+  <p>npm audit --omit=dev: [CHÉP DÒNG TỔNG KẾT, ví dụ: found 0 vulnerabilities]. Dependabot: 0 cảnh báo mở, 0 cảnh báo đã đóng.</p>
+  <table>
+    <tr><th>Image</th><th>Kích thước</th><th>HIGH</th><th>CRITICAL</th></tr>
+    <tr><td>node:22-alpine</td><td>289 MB</td><td>10</td><td>0</td></tr>
+    <tr><td>node:22 (Debian 12.15)</td><td>1,67 GB</td><td>479 (469 gói hệ điều hành + 10 gói Node)</td><td>20</td></tr>
+  </table>
+  <p>Cả hai image có cùng 10 lỗ hổng HIGH ở nhóm gói Node, nên số này không phụ thuộc vào hệ điều hành nền mà nhiều khả năng đến từ các gói đi kèm Node/npm trong image gốc. Chênh lệch nằm ở gói hệ điều hành: Debian có 489 lỗ hổng HIGH/CRITICAL, Alpine không có lỗ hổng nào ở nhóm này. Image Alpine nhỏ hơn khoảng 5,8 lần.</p>
+
+  <h2>Phần D: Phân tích quyết định rủi ro</h2>
+  <table>
+    <tr><th>Nội dung</th><th>Trình bày</th></tr>
+    <tr><td>Rủi ro cụ thể</td><td>Mở Network Access 0.0.0.0/0 cho phép mọi địa chỉ trên internet cố kết nối tới cơ sở dữ liệu: dò mật khẩu (brute force), tấn công từ chối dịch vụ lên cổng, khai thác lỗ hổng của chính dịch vụ. Với cụm Docker của tôi: cụm không bật xác thực và công bố cổng 27017, nên ai tới được cổng đó đều đọc, ghi, xóa được toàn bộ dữ liệu.</td></tr>
+    <tr><td>Biện pháp bù trừ đang có</td><td>Người dùng cơ sở dữ liệu chỉ có quyền readWrite trên một cơ sở dữ liệu; mật khẩu sinh ngẫu nhiên; TLS bắt buộc ở Atlas; bí mật nằm trong Codespaces Secrets, không nằm trong mã; API có JWT, kiểm tra chủ sở hữu, giới hạn tần suất, sanitizeFilter chống NoSQL injection. Với cụm Docker: cổng Codespaces mặc định Private, cụm chỉ sống tạm và chỉ chứa dữ liệu mẫu.</td></tr>
+    <tr><td>Phương án tốt hơn khi có ngân sách</td><td>Dùng IP tĩnh cho máy chủ rồi chỉ cho phép đúng IP đó; dùng Private Endpoint hoặc VPC peering để cơ sở dữ liệu không lộ ra internet; với Docker thì bật xác thực (--auth) và không publish cổng 27017 ra ngoài mạng nội bộ Docker.</td></tr>
+  </table>
+
+  <h2>Câu hỏi phản biện</h2>
+  <p><b>1. Token JWT bị lộ trong 1 giờ?</b> Máy chủ không lưu phiên nên không thu hồi riêng một token được, kẻ cầm token dùng được đến khi hết hạn. Khắc phục: danh sách thu hồi (denylist) theo mã jti lưu trong Redis hoặc MongoDB, hoặc rút ngắn thời hạn (10 đến 15 phút) kèm refresh token. Chi phí: mỗi yêu cầu phải tra thêm danh sách (thêm một truy vấn, mất tính phi trạng thái, cần thêm hạ tầng); refresh token làm luồng đăng nhập phức tạp hơn và cũng phải được bảo vệ.</p>
+  <p><b>2. Vì sao Alpine thường có ít lỗ hổng hơn?</b> Alpine rất nhỏ (289 MB so với 1,67 GB), dùng musl libc và busybox, cài sẵn ít gói hơn nên bề mặt tấn công và số CVE báo cáo ít hơn; kết quả đo cho thấy 0 lỗ hổng gói hệ điều hành so với 489 của Debian. Nhưng ít lỗ hổng được báo cáo không đồng nghĩa an toàn hơn: Trivy chỉ thấy lỗ hổng đã biết trong gói đã biết, không thấy lỗi trong mã ứng dụng, cấu hình sai hay lỗ hổng chưa công bố. Số liệu còn gồm cả lỗ hổng chưa có bản vá, và Alpine có thể gặp vấn đề tương thích do khác glibc.</p>
+  <p><b>3. Trách nhiệm chia sẻ?</b> MongoDB/Supabase (và GitHub) chịu trách nhiệm hạ tầng vật lý, mạng nền, vá hệ điều hành và phần mềm dịch vụ gốc, mã hóa đường truyền do dịch vụ cung cấp, tính sẵn sàng. Nhóm phát triển chịu trách nhiệm mã ứng dụng, quản lý bí mật, xác thực và phân quyền (JWT, kiểm tra chủ sở hữu), cấu hình truy cập mạng (0.0.0.0/0, quyền người dùng cơ sở dữ liệu), quét và cập nhật thư viện phụ thuộc, và dữ liệu mình lưu. Với cụm Docker tự dựng, cả việc vá và bảo mật cơ sở dữ liệu cũng thuộc về nhóm phát triển.</p>
 </body>
 </html>
