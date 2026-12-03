@@ -179,5 +179,50 @@
   <p><b>1. Token JWT bị lộ trong 1 giờ?</b> Máy chủ không lưu phiên nên không thu hồi riêng một token được, kẻ cầm token dùng được đến khi hết hạn. Khắc phục: danh sách thu hồi (denylist) theo mã jti lưu trong Redis hoặc MongoDB, hoặc rút ngắn thời hạn (10 đến 15 phút) kèm refresh token. Chi phí: mỗi yêu cầu phải tra thêm danh sách (thêm một truy vấn, mất tính phi trạng thái, cần thêm hạ tầng); refresh token làm luồng đăng nhập phức tạp hơn và cũng phải được bảo vệ.</p>
   <p><b>2. Vì sao Alpine thường có ít lỗ hổng hơn?</b> Alpine rất nhỏ (289 MB so với 1,67 GB), dùng musl libc và busybox, cài sẵn ít gói hơn nên bề mặt tấn công và số CVE báo cáo ít hơn; kết quả đo cho thấy 0 lỗ hổng gói hệ điều hành so với 489 của Debian. Nhưng ít lỗ hổng được báo cáo không đồng nghĩa an toàn hơn: Trivy chỉ thấy lỗ hổng đã biết trong gói đã biết, không thấy lỗi trong mã ứng dụng, cấu hình sai hay lỗ hổng chưa công bố. Số liệu còn gồm cả lỗ hổng chưa có bản vá, và Alpine có thể gặp vấn đề tương thích do khác glibc.</p>
   <p><b>3. Trách nhiệm chia sẻ?</b> MongoDB/Supabase (và GitHub) chịu trách nhiệm hạ tầng vật lý, mạng nền, vá hệ điều hành và phần mềm dịch vụ gốc, mã hóa đường truyền do dịch vụ cung cấp, tính sẵn sàng. Nhóm phát triển chịu trách nhiệm mã ứng dụng, quản lý bí mật, xác thực và phân quyền (JWT, kiểm tra chủ sở hữu), cấu hình truy cập mạng (0.0.0.0/0, quyền người dùng cơ sở dữ liệu), quét và cập nhật thư viện phụ thuộc, và dữ liệu mình lưu. Với cụm Docker tự dựng, cả việc vá và bảo mật cơ sở dữ liệu cũng thuộc về nhóm phát triển.</p>
+
+
+    <hr>
+  <h1>Bài 5: Triển khai qua các mô hình dịch vụ: PaaS, IaaS, SaaS</h1>
+  <p>URL Vercel: <a href="https://notes-api-2324802010169.vercel.app">https://notes-api-2324802010169.vercel.app</a>
+     | <a href="https://github.com/2324802010169/notes-api-2324802010169/actions">Tab Actions (CI)</a></p>
+  <p>Ghi chú: không đăng ký được MongoDB Atlas (GitHub không có email công khai đã xác minh nên dịch vụ từ chối đăng nhập), nên API trên Vercel không có cơ sở dữ liệu. Đường dẫn / hoạt động đầy đủ; các đường dẫn cần cơ sở dữ liệu (/auth, /notes) trả 503 kèm thông báo rõ ràng. Đăng ký, đăng nhập, CRUD và tải tệp đã được kiểm thử trên Codespace với MongoDB Community (bài 3, bài 4). Phần C (Azure VM) là tùy chọn và không thực hiện.</p>
+
+  <h2>Kết quả triển khai trên Vercel</h2>
+  <p>GET / trả về JSON từ hạ tầng của Vercel: platform Linux 5.10 amzn2 (Amazon Linux), 2 CPU, 2,2 GB RAM, uptimeSec 23 (phiên bản hàm vừa khởi tạo). Đường dẫn /notes trả 503 vì chưa có cơ sở dữ liệu.</p>
+  <p>CI (GitHub Actions): pipeline chạy npm ci, npm test và npm audit. Có một lần chạy đỏ do cố ý sửa sai một assert, và lần chạy mới nhất xanh.</p>
+
+  <h2>Đo độ trễ khởi động lạnh (Vercel, sau khoảng 15 phút không gọi)</h2>
+  <p>Đo bằng curl từ Codespace, 5 lần liên tiếp tới đường dẫn /.</p>
+  <table>
+    <tr><th>Lần gọi</th><th>1 (lạnh)</th><th>2</th><th>3</th><th>4</th><th>5</th></tr>
+    <tr><td>time_total (giây)</td><td>1,211</td><td>0,539</td><td>0,043</td><td>0,041</td><td>0,295</td></tr>
+  </table>
+  <p>Lần gọi đầu mất 1,211 giây; trung bình 4 lần sau là 0,229 giây, nên lần lạnh chậm hơn khoảng 5,3 lần. Lần nhanh nhất chỉ 0,041 giây (nhanh hơn lần lạnh khoảng 29 lần). Lần 2 (0,539 giây) và lần 5 (0,295 giây) vẫn cao hơn hai lần giữa, có thể do Vercel khởi tạo thêm phiên bản hàm khác hoặc do dao động mạng. Mỗi lần curl mở kết nối mới nên số đo gồm cả thời gian phân giải tên miền và bắt tay TLS, không chỉ thời gian chạy hàm. Chỉ có một đợt đo nên kết quả mang tính tham khảo.</p>
+
+  <h2>Ma trận trách nhiệm chia sẻ</h2>
+  <table>
+    <tr><th>Lớp</th><th>Azure VM (IaaS)</th><th>Vercel (PaaS/FaaS)</th><th>MongoDB Atlas (DBaaS)</th><th>GitHub (SaaS)</th></tr>
+    <tr><td>Phần cứng, mạng vật lý</td><td>NCC</td><td>NCC</td><td>NCC</td><td>NCC</td></tr>
+    <tr><td>Ảo hóa</td><td>NCC</td><td>NCC</td><td>NCC</td><td>NCC</td></tr>
+    <tr><td>Hệ điều hành, vá lỗi</td><td>Nhóm</td><td>NCC</td><td>NCC</td><td>NCC</td></tr>
+    <tr><td>Runtime (Node.js, MongoDB server)</td><td>Nhóm</td><td>NCC (nhóm chọn phiên bản Node)</td><td>NCC</td><td>NCC</td></tr>
+    <tr><td>Mã ứng dụng</td><td>Nhóm</td><td>Nhóm</td><td>Nhóm (schema, truy vấn)</td><td>NCC (nhóm chỉ dùng)</td></tr>
+    <tr><td>Dữ liệu và phân quyền truy cập</td><td>Nhóm</td><td>Nhóm</td><td>Nhóm (người dùng DB, IP, dữ liệu)</td><td>Nhóm (repo, quyền)</td></tr>
+    <tr><td>Co giãn khi tải tăng</td><td>Nhóm (thêm máy, cân bằng tải)</td><td>NCC (tự co giãn)</td><td>NCC (trong giới hạn gói)</td><td>NCC</td></tr>
+  </table>
+
+  <h2>Bảng số liệu so sánh</h2>
+  <table>
+    <tr><th>Tiêu chí</th><th>Vercel</th><th>Azure VM</th></tr>
+    <tr><td>Số bước thao tác đến khi chạy được</td><td>5 (đăng nhập, kết nối GitHub, import repo, Deploy, thêm biến môi trường rồi Redeploy)</td><td>Không thực hiện (phần tùy chọn)</td></tr>
+    <tr><td>Độ trễ lần gọi đầu / trung bình 4 lần sau (giây)</td><td>1,211 / 0,229</td><td>Không thực hiện</td></tr>
+    <tr><td>Ai cập nhật Node.js khi có bản vá</td><td>Vercel (nhóm chọn phiên bản Node)</td><td>Nhóm tự cập nhật</td></tr>
+    <tr><td>Chi phí trong tháng</td><td>0 (gói Hobby)</td><td>Không thực hiện</td></tr>
+  </table>
+
+  <h2>Câu hỏi phản biện</h2>
+  <p><b>1. Cửa hàng nhỏ ở Thủ Dầu Một:</b> nên dùng PaaS/serverless như Vercel. Lượng truy cập thấp, dồn vào giờ trưa và tối, nên trả tiền theo lượt dùng hợp hơn thuê máy chạy cả ngày: chi phí 0 ở gói Hobby, trong khi VM tính tiền theo giờ kể cả lúc không có khách. Số đo của tôi cho thấy cái giá phải trả: lần gọi đầu sau lúc nghỉ mất 1,211 giây, so với trung bình 0,229 giây ở các lần sau. Với khách vào xem thực đơn hay đặt hàng thì chậm thêm khoảng một giây ở lần đầu là chấp nhận được. Công vận hành cũng thấp vì nhà cung cấp vá hệ điều hành và tự co giãn lúc đông khách; VM thì nhóm phải tự vá lỗi, theo dõi và trả tiền cả lúc rảnh. Nếu cửa hàng cần phản hồi luôn dưới một giây hoặc tải ổn định cả ngày thì mới cân nhắc VM.</p>
+  <p><b>2. Vì sao biến ready nằm ngoài hàm xử lý?</b> Biến ở phạm vi module được giữ giữa các lần gọi trong cùng một phiên bản hàm đang còn ấm, nên kết nối cơ sở dữ liệu được dùng lại. Nếu mỗi yêu cầu mở một kết nối mới, số kết nối tới Atlas tăng theo số yêu cầu đồng thời và nhanh chóng chạm giới hạn 500 của gói miễn phí, khiến các yêu cầu sau bị từ chối hoặc chậm; kết nối cũ chưa kịp đóng còn bị rò rỉ.</p>
+  <p><b>3. Ranh giới giữa các mô hình có luôn rõ không?</b> Không. GitHub là SaaS khi dùng giao diện web, nhưng Actions chạy mã của chính mình (gần FaaS/PaaS) và Codespaces cấp một máy ảo Linux có quyền root như IaaS. Vercel là PaaS nhưng hàm bên trong là FaaS; Atlas là DBaaS, có thể xem là PaaS hoặc SaaS tùy góc nhìn.</p>
 </body>
 </html>
